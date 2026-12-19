@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Piłka 3D – Żyroskop i Akcelerometr</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            background-image: 
+                radial-gradient(circle at 50% 50%, #1e293b 0%, #0f172a 100%),
+                linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 40px 40px, 40px 40px;
+        }
+
+        .font-mono-dev {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Wygląd czerwonej kuli 3D */
+        #ball {
+            position: absolute;
+            width: 64px;
+            height: 64px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at 32% 28%, #ff6b6b 0%, #dc2626 45%, #7f1d1d 90%, #450a0a 100%);
+            box-shadow: 
+                0 18px 28px -6px rgba(0, 0, 0, 0.7),
+                0 0 20px rgba(220, 38, 38, 0.25),
+                inset -6px -8px 14px rgba(0, 0, 0, 0.45),
+                inset 6px 6px 12px rgba(255, 255, 255, 0.35);
+            transform: translate3d(0px, 0px, 0);
+            will-change: transform;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Subtelny odblask na kuli */
+        #ball::after {
+            content: '';
+            position: absolute;
+            top: 14%;
+            left: 18%;
+            width: 28%;
+            height: 18%;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0) 75%);
+            transform: rotate(-30deg);
+        }
+
+        /* Stylowanie suwaków w trybie testowym */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.15);
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ef4444;
+            cursor: pointer;
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+        }
+    </style>
+</head>
+<body class="text-slate-100 select-none relative">
+
+    <!-- Arena ruchu piłki -->
+    <div id="arena" class="relative w-full h-full overflow-hidden">
+        <!-- Celownik na środku ekranu -->
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">
+            <div class="w-24 h-24 rounded-full border border-dashed border-slate-400"></div>
+            <div class="absolute w-4 h-px bg-slate-400"></div>
+            <div class="absolute h-4 w-px bg-slate-400"></div>
+        </div>
+
+        <!-- Czerwona piłka 3D -->
+        <div id="ball" aria-label="Czerwona piłka"></div>
+    </div>
+
+    <!-- Półprzezroczysty panel deweloperski w lewym górnym rogu -->
+    <aside class="fixed top-3 left-3 right-3 sm:right-auto sm:w-80 bg-slate-900/75 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3.5 shadow-2xl z-20 text-xs">
+        <div class="flex items-center justify-between mb-2 pb-2 border-b border-slate-700/60">
+            <div class="flex items-center gap-2">
+                <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]"></span>
+                <h1 class="font-semibold text-sm tracking-tight text-white">Panel Czujników</h1>
+            </div>
+            <span id="status-text" class="text-[11px] font-medium text-amber-300">Oczekuje</span>
+        </div>
+
+        <div class="space-y-2.5 font-mono-dev text-[11px] leading-relaxed">
+            <!-- Żyroskop / Orientacja -->
+            <div>
+                <div class="text-slate-400 font-sans font-semibold text-[10px] uppercase tracking-wider mb-0.5">Żyroskop (Orientacja °)</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+                    <div><span class="text-slate-400">α:</span> <span id="val-alpha" class="text-sky-300">0.0</span></div>
+                    <div><span class="text-slate-400">β:</span> <span id="val-beta" class="text-emerald-300">0.0</span></div>
+                    <div><span class="text-slate-400">γ:</span> <span id="val-gamma" class="text-rose-300">0.0</span></div>
+                </div>
+            </div>
+
+            <!-- Akcelerometr z grawitacją -->
+            <div>
+                <div class="text-slate-400 font-sans font-semibold text-[10px] uppercase tracking-wider mb-0.5">Akcelerometr z graw. (m/s²)</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+                    <div><span class="text-slate-400">x:</span> <span id="val-accg-x" class="text-slate-200">0.0</span></div>
+                    <div><span class="text-slate-400">y:</span> <span id="val-accg-y" class="text-slate-200">0.0</span></div>
+                    <div><span class="text-slate-400">z:</span> <span id="val-accg-z" class="text-slate-200">0.0</span></div>
+                </div>
+            </div>
+
+            <!-- Akcelerometr bez grawitacji -->
+            <div>
+                <div class="text-slate-400 font-sans font-semibold text-[10px] uppercase tracking-wider mb-0.5">Przyspieszenie liniowe (m/s²)</div>
+                <div class="grid grid-cols-3 gap-1.5 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+                    <div><span class="text-slate-400">x:</span> <span id="val-acc-x" class="text-slate-200">0.0</span></div>
+                    <div><span class="text-slate-400">y:</span> <span id="val-acc-y" class="text-slate-200">0.0</span></div>
+                    <div><span class="text-slate-400">z:</span> <span id="val-acc-z" class="text-slate-200">0.0</span></div>
+                </div>
+            </div>
+
+            <!-- Pozycja i prędkość piłki -->
+            <div>
+                <div class="text-slate-400 font-sans font-semibold text-[10px] uppercase tracking-wider mb-0.5">Piłka (Pozycja &amp; Prędkość)</div>
+                <div class="grid grid-cols-2 gap-1.5 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+                    <div><span class="text-slate-400">X/Y:</span> <span id="val-pos" class="text-amber-300">0, 0</span></div>
+                    <div><span class="text-slate-400">V:</span> <span id="val-vel" class="text-purple-300">0.0, 0.0</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Komunikat o błędach / uprawnieniach -->
+        <div id="info-banner" class="hidden mt-2.5 p-2 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] leading-snug"></div>
+    </aside>
+
+    <!-- Panel trybu testowego dla komputerów (rozwijany lub widoczny w prawym dolnym rogu) -->
+    <div id="desktop-controls" class="hidden fixed bottom-20 left-3 right-3 sm:left-auto sm:right-3 sm:w-72 bg-slate-900/80 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3.5 shadow-2xl z-20">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-200">Tryb testowy (Desktop)</span>
+            <button id="btn-reset-tilt" class="text-[11px] text-sky-400 hover:text-sky-300 font-medium px-2 py-0.5 rounded-lg bg-slate-800/80">Zeruj przechył</button>
+        </div>
+        <div class="space-y-2.5 text-xs">
+            <div>
+                <div class="flex justify-between text-slate-400 mb-1">
+                    <span>Przechył przód/tył (β)</span>
+                    <span id="slider-beta-val" class="font-mono-dev text-emerald-300">0°</span>
+                </div>
+                <input id="slider-beta" type="range" min="-45" max="45" value="0" step="1" class="w-full">
+            </div>
+            <div>
+                <div class="flex justify-between text-slate-400 mb-1">
+                    <span>Przechył lewo/prawo (γ)</span>
+                    <span id="slider-gamma-val" class="font-mono-dev text-rose-300">0°</span>
+                </div>
+                <input id="slider-gamma" type="range" min="-45" max="45" value="0" step="1" class="w-full">
+            </div>
+            <p class="text-[10px] text-slate-400 text-center">Możesz też używać klawiszy <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-600 text-slate-200">↑ ↓ ← →</kbd></p>
+        </div>
+    </div>
+
+    <!-- Dolny pasek przycisków akcji -->
+    <div class="fixed bottom-4 left-0 right-0 flex flex-wrap items-center justify-center gap-2.5 px-3 z-30">
+        <button id="btn-start" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 hover:from-red-500 hover:to-rose-400 active:scale-95 text-white font-semibold text-sm shadow-lg shadow-red-900/50 border border-red-400/30 transition-all cursor-pointer">
+            Uruchom czujniki
+        </button>
+
+        <button id="btn-center" class="px-4 py-3 rounded-2xl bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-slate-100 font-medium text-sm shadow-lg border border-slate-600/60 backdrop-blur-md transition-all cursor-pointer">
+            Wyśrodkuj piłkę
+        </button>
+
+        <button id="btn-toggle-test" class="px-4 py-3 rounded-2xl bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-sky-300 font-medium text-sm shadow-lg border border-sky-500/30 backdrop-blur-md transition-all cursor-pointer">
+            Tryb testowy
+        </button>
+    </div>
+
+    <script>
+        (function () {
+            // Elementy DOM
+            const arena = document.getElementById('arena');
+            const ballEl = document.getElementById('ball');
+            const statusDot = document.getElementById('status-dot');
+            const statusText = document.getElementById('status-text');
+            const infoBanner = document.getElementById('info-banner');
+
+            const btnStart = document.getElementById('btn-start');
+            const btnCenter = document.getElementById('btn-center');
+            const btnToggleTest = document.getElementById('btn-toggle-test');
+            const desktopControls = document.getElementById('desktop-controls');
+            const btnResetTilt = document.getElementById('btn-reset-tilt');
+
+            const sliderBeta = document.getElementById('slider-beta');
+            const sliderGamma = document.getElementById('slider-gamma');
+            const sliderBetaVal = document.getElementById('slider-beta-val');
+            const sliderGammaVal = document.getElementById('slider-gamma-val');
+
+            // Elementy panelu deweloperskiego
+            const elAlpha = document.getElementById('val-alpha');
+            const elBeta = document.getElementById('val-beta');
+            const elGamma = document.getElementById('val-gamma');
+            const elAccGX = document.getElementById('val-accg-x');
+            const elAccGY = document.getElementById('val-accg-y');
+            const elAccGZ = document.getElementById('val-accg-z');
+            const elAccX = document.getElementById('val-acc-x');
+            const elAccY = document.getElementById('val-acc-y');
+            const elAccZ = document.getElementById('val-acc-z');
+            const elPos = document.getElementById('val-pos');
+            const elVel = document.getElementById('val-vel');
+
+            // Wymiary areny i piłki
+            const ballSize = 64;
+            const ballRadius = ballSize / 2;
+            let width = window.innerWidth;
+            let height = window.innerHeight;
+
+            // Stan fizyczny piłki
+            let posX = width / 2 - ballRadius;
+            let posY = height / 2 - ballRadius;
+            let velX = 0;
+            let velY = 0;
+
+            // Parametry fizyki
+            const gravityFactor = 0.042; // Czułość przechyłu
+            const friction = 0.965;      // Tarcie / opór powietrza
+            const bounce = 0.68;         // Współczynnik sprężystości odbicia
+            const maxSpeed = 32;         // Maksymalna prędkość w pikselach/klatkę
+
+            // Dane z czujników
+            let sensorsActive = false;
+            let testMode = false;
+            let orientData = { alpha: 0, beta: 0, gamma: 0 };
+            let accGData = { x: 0, y: 0, z: 0 };
+            let accData = { x: 0, y: 0, z: 0 };
+
+            // Stan klawiszy strzałek
+            const keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+
+            // Funkcja pomocnicza do bezpiecznego formatowania liczb
+            function fmt(val, digits = 1) {
+                if (val === null || val === undefined || isNaN(val)) return '0.0';
+                return Number(val).toFixed(digits);
+            }
+
+            // Aktualizacja statusu w panelu
+            function setStatus(text, colorClass, dotClass) {
+                statusText.textContent = text;
+                statusText.className = `text-[11px] font-medium ${colorClass}`;
+                statusDot.className = `w-2.5 h-2.5 rounded-full ${dotClass}`;
+            }
+
+            // Pokazywanie komunikatu w panelu
+            function showBanner(msg, isError = true) {
+                infoBanner.textContent = msg;
+                infoBanner.classList.remove('hidden');
+                if (isError) {
+                    infoBanner.className = 'mt-2.5 p-2 rounded-xl bg-rose-950/75 border border-rose-500/40 text-rose-200 text-[11px] leading-snug';
+                } else {
+                    infoBanner.className = 'mt-2.5 p-2 rounded-xl bg-sky-950/75 border border-sky-500/40 text-sky-200 text-[11px] leading-snug';
+                }
+            }
+
+            function hideBanner() {
+                infoBanner.classList.add('hidden');
+            }
+
+            // Wyśrodkowanie piłki
+            function centerBall() {
+                width = arena.clientWidth || window.innerWidth;
+                height = arena.clientHeight || window.innerHeight;
+                posX = width / 2 - ballRadius;
+                posY = height / 2 - ballRadius;
+                velX = 0;
+                velY = 0;
+                updateBallVisual();
+            }
+
+            // Aktualizacja pozycji DOM piłki (z akceleracją GPU)
+            function updateBallVisual() {
+                ballEl.style.transform = `translate3d(${posX.toFixed(1)}px, ${posY.toFixed(1)}px, 0)`;
+            }
+
+            // Nasłuchiwanie zmiany rozmiaru ekranu / obrotu telefonu
+            window.addEventListener('resize', () => {
+                width = arena.clientWidth || window.innerWidth;
+                height = arena.clientHeight || window.innerHeight;
+                // Upewnij się, że piłka nie wyjdzie poza ekran po zmianie rozmiaru
+                if (posX > width - ballSize) posX = Math.max(0, width - ballSize);
+                if (posY > height - ballSize) posY = Math.max(0, height - ballSize);
+            });
+
+            // Obsługa zdarzenia żyroskopu (orientacji)
+            function handleOrientation(event) {
+                if (testMode) return;
+                orientData.alpha = event.alpha ?? 0;
+                orientData.beta = event.beta ?? 0;
+                orientData.gamma = event.gamma ?? 0;
+            }
+
+            // Obsługa zdarzenia akcelerometru
+            function handleMotion(event) {
+                if (testMode) return;
+                if (event.accelerationIncludingGravity) {
+                    accGData.x = event.accelerationIncludingGravity.x ?? 0;
+                    accGData.y = event.accelerationIncludingGravity.y ?? 0;
+                    accGData.z = event.accelerationIncludingGravity.z ?? 0;
+                }
+                if (event.acceleration) {
+                    accData.x = event.acceleration.x ?? 0;
+                    accData.y = event.acceleration.y ?? 0;
+                    accData.z = event.acceleration.z ?? 0;
+                }
+            }
+
+            // Żądanie uprawnień i uruchomienie czujników (z pełną obsługą iOS Safari)
+            async function startSensors() {
+                hideBanner();
+
+                if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+                    showBanner('Uwaga: Przeglądarki mobilne wymagają połączenia HTTPS do obsługi czujników ruchu.', true);
+                }
+
+                const hasOrientation = typeof window.DeviceOrientationEvent !== 'undefined';
+                const hasMotion = typeof window.DeviceMotionEvent !== 'undefined';
+
+                if (!hasOrientation && !hasMotion) {
+                    setStatus('Brak czujników', 'text-rose-400', 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]');
+                    showBanner('To urządzenie nie wspiera API żyroskopu ani akcelerometru. Włącz tryb testowy.', true);
+                    enableTestMode(true);
+                    return;
+                }
+
+                try {
+                    let orientGranted = true;
+                    let motionGranted = true;
+
+                    // iOS 13+ wymaga jawnego wywołania requestPermission() w wyniku kliknięcia użytkownika
+                    if (hasOrientation && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+                        const res = await window.DeviceOrientationEvent.requestPermission();
+                        orientGranted = res === 'granted';
+                    }
+
+                    if (hasMotion && typeof window.DeviceMotionEvent.requestPermission === 'function') {
+                        const res = await window.DeviceMotionEvent.requestPermission();
+                        motionGranted = res === 'granted';
+                    }
+
+                    if (!orientGranted && !motionGranted) {
+                        setStatus('Brak uprawnień', 'text-rose-400', 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]');
+                        showBanner('Odmówiono dostępu do czujników ruchu. Zmień ustawienia przeglądarki lub użyj trybu testowego.', true);
+                        return;
+                    }
+
+                    if (hasOrientation && orientGranted) {
+                        window.addEventListener('deviceorientation', handleOrientation, true);
+                    }
+                    if (hasMotion && motionGranted) {
+                        window.addEventListener('devicemotion', handleMotion, true);
+                    }
+
+                    sensorsActive = true;
+                    testMode = false;
+                    desktopControls.classList.add('hidden');
+                    btnStart.textContent = 'Czujniki aktywne';
+                    btnStart.className = 'px-5 py-3 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold text-sm shadow-lg shadow-emerald-900/40 border border-emerald-400/30 transition-all cursor-pointer';
+                    setStatus('Aktywne', 'text-emerald-300', 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]');
+                    showBanner('Przechylaj telefon, aby poruszać piłką. Na komputerze kliknij „Tryb testowy”.', false);
+
+                } catch (err) {
+                    console.error('Błąd uruchamiania czujników:', err);
+                    setStatus('Błąd', 'text-rose-400', 'bg-rose-500');
+                    showBanner('Nie udało się uruchomić czujników: ' + (err.message || err), true);
+                }
+            }
+
+            // Włączanie / wyłączanie trybu testowego
+            function enableTestMode(forceOn = null) {
+                testMode = forceOn !== null ? forceOn : !testMode;
+                if (testMode) {
+                    desktopControls.classList.remove('hidden');
+                    btnToggleTest.classList.add('bg-sky-600', 'text-white');
+                    btnToggleTest.classList.remove('bg-slate-900/85', 'text-sky-300');
+                    setStatus('Tryb testowy', 'text-sky-300', 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]');
+                    hideBanner();
+                } else {
+                    desktopControls.classList.add('hidden');
+                    btnToggleTest.classList.remove('bg-sky-600', 'text-white');
+                    btnToggleTest.classList.add('bg-slate-900/85', 'text-sky-300');
+                    if (sensorsActive) {
+                        setStatus('Aktywne', 'text-emerald-300', 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]');
+                    } else {
+                        setStatus('Oczekuje', 'text-amber-300', 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]');
+                    }
+                }
+            }
+
+            // Obsługa przycisków
+            btnStart.addEventListener('click', startSensors);
+            btnCenter.addEventListener('click', centerBall);
+            btnToggleTest.addEventListener('click', () => enableTestMode());
+
+            btnResetTilt.addEventListener('click', () => {
+                sliderBeta.value = 0;
+                sliderGamma.value = 0;
+                sliderBetaVal.textContent = '0°';
+                sliderGammaVal.textContent = '0°';
+                orientData.beta = 0;
+                orientData.gamma = 0;
+            });
+
+            // Suwaki w trybie testowym
+            sliderBeta.addEventListener('input', () => {
+                sliderBetaVal.textContent = `${sliderBeta.value}°`;
+                if (testMode) orientData.beta = parseFloat(sliderBeta.value);
+            });
+
+            sliderGamma.addEventListener('input', () => {
+                sliderGammaVal.textContent = `${sliderGamma.value}°`;
+                if (testMode) orientData.gamma = parseFloat(sliderGamma.value);
+            });
+
+            // Obsługa klawiszy strzałek (działa zawsze jako wygodny test na komputerze)
+            window.addEventListener('keydown', (e) => {
+                if (e.key in keys) {
+                    keys[e.key] = true;
+                    e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.key in keys) {
+                    keys[e.key] = false;
+                }
+            });
+
+            // Główna pętla fizyki i renderowania
+            function gameLoop() {
+                let ax = 0;
+                let ay = 0;
+
+                // Odczyt przechyłu z żyroskopu (lub suwaków)
+                // gamma: przechył lewo/prawo (-90 do 90) -> oś X
+                // beta: przechył przód/tył (-180 do 180) -> oś Y
+                let effectiveGamma = Math.max(-45, Math.min(45, orientData.gamma));
+                let effectiveBeta = Math.max(-45, Math.min(45, orientData.beta));
+
+                // Dodatkowe sterowanie strzałkami
+                if (keys.ArrowLeft) effectiveGamma = -35;
+                if (keys.ArrowRight) effectiveGamma = 35;
+                if (keys.ArrowUp) effectiveBeta = -35;
+                if (keys.ArrowDown) effectiveBeta = 35;
+
+                // Martwa strefa (zapobiega drganiom piłki, gdy telefon leży płasko)
+                if (Math.abs(effectiveGamma) > 1.2) ax = effectiveGamma * gravityFactor;
+                if (Math.abs(effectiveBeta) > 1.2) ay = effectiveBeta * gravityFactor;
+
+                // Symulacja danych akcelerometru w trybie testowym
+                if (testMode || keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown) {
+                    accGData.x = -Math.sin((effectiveGamma * Math.PI) / 180) * 9.81;
+                    accGData.y = Math.sin((effectiveBeta * Math.PI) / 180) * 9.81;
+                    accGData.z = Math.cos((effectiveBeta * Math.PI) / 180) * 9.81;
+                    accData.x = ax * 2.5;
+                    accData.y = ay * 2.5;
+                    accData.z = 0;
+                }
+
+                // Aktualizacja prędkości
+                velX = (velX + ax) * friction;
+                velY = (velY + ay) * friction;
+
+                // Ograniczenie prędkości maksymalnej
+                if (velX > maxSpeed) velX = maxSpeed;
+                if (velX < -maxSpeed) velX = -maxSpeed;
+                if (velY > maxSpeed) velY = maxSpeed;
+                if (velY < -maxSpeed) velY = -maxSpeed;
+
+                // Aktualizacja pozycji
+                posX += velX;
+                posY += velY;
+
+                // Kolizje i odbicia od krawędzi ekranu
+                const maxX = width - ballSize;
+                const maxY = height - ballSize;
+
+                if (posX <= 0) {
+                    posX = 0;
+                    velX = -velX * bounce;
+                } else if (posX >= maxX) {
+                    posX = maxX;
+                    velX = -velX * bounce;
+                }
+
+                if (posY <= 0) {
+                    posY = 0;
+                    velY = -velY * bounce;
+                } else if (posY >= maxY) {
+                    posY = maxY;
+                    velY = -velY * bounce;
+                }
+
+                // Wyświetlenie nowej pozycji piłki
+                updateBallVisual();
+
+                // Aktualizacja odczytów w panelu deweloperskim
+                elAlpha.textContent = fmt(orientData.alpha, 1);
+                elBeta.textContent = fmt(effectiveBeta, 1);
+                elGamma.textContent = fmt(effectiveGamma, 1);
+
+                elAccGX.textContent = fmt(accGData.x, 2);
+                elAccGY.textContent = fmt(accGData.y, 2);
+                elAccGZ.textContent = fmt(accGData.z, 2);
+
+                elAccX.textContent = fmt(accData.x, 2);
+                elAccY.textContent = fmt(accData.y, 2);
+                elAccZ.textContent = fmt(accData.z, 2);
+
+                const centerX = Math.round(posX + ballRadius);
+                const centerY = Math.round(posY + ballRadius);
+                elPos.textContent = `${centerX}, ${centerY}`;
+                elVel.textContent = `${fmt(velX, 1)}, ${fmt(velY, 1)}`;
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // Inicjalizacja po załadowaniu strony
+            window.addEventListener('load', () => {
+                centerBall();
+                // Automatycznie podpowiedz tryb testowy na urządzeniach bez dotyku (komputery)
+                const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+                if (!isMobile) {
+                    enableTestMode(true);
+                }
+                requestAnimationFrame(gameLoop);
+            });
+        })();
+    </script>
+</body>
+</html>
