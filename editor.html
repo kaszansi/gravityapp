@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Projektant Poziomów – Piłka 3D</title>
+    <style>
+        /* Reset i baza Mobile-First */
+        *, *::before, *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #0b1120;
+            color: #f1f5f9;
+            touch-action: none;
+        }
+
+        /* Obszar planszy */
+        #arena {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+            background: radial-gradient(circle at 50% 45%, #1e293b 0%, #0f172a 55%, #070b14 100%);
+            box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Siatka pomocnicza widoczna w trybie edycji */
+        #arena.edit-mode {
+            background-image:
+                linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+                radial-gradient(circle at 50% 45%, #1e293b 0%, #0f172a 55%, #070b14 100%);
+            background-size: 32px 32px, 32px 32px, 100% 100%;
+        }
+
+        /* Czerwona kula 3D (Start / Piłka w grze) */
+        .ball {
+            position: absolute;
+            width: 52px;
+            height: 52px;
+            margin-left: -26px;
+            margin-top: -26px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 32% 28%, #ff6b6b 0%, #dc2626 45%, #7f1d1d 90%, #450a0a 100%);
+            box-shadow:
+                0 14px 22px -6px rgba(0, 0, 0, 0.75),
+                0 0 18px rgba(220, 38, 38, 0.3),
+                inset -6px -8px 12px rgba(0, 0, 0, 0.45),
+                inset 5px 5px 10px rgba(255, 255, 255, 0.35);
+            z-index: 25;
+            cursor: grab;
+            will-change: transform, opacity;
+            touch-action: none;
+        }
+
+        .ball::after {
+            content: '';
+            position: absolute;
+            top: 14%;
+            left: 18%;
+            width: 28%;
+            height: 18%;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0) 75%);
+            transform: rotate(-30deg);
+            pointer-events: none;
+        }
+
+        .ball.selected-entity {
+            outline: 2px dashed rgba(248, 113, 113, 0.85);
+            outline-offset: 6px;
+        }
+
+        /* Punkt startowy (znacznik pod piłką) */
+        #start-marker {
+            position: absolute;
+            width: 68px;
+            height: 68px;
+            margin-left: -34px;
+            margin-top: -34px;
+            border-radius: 50%;
+            border: 1.5px dashed rgba(248, 113, 113, 0.45);
+            background: rgba(239, 68, 68, 0.06);
+            pointer-events: none;
+            z-index: 4;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+
+        #start-marker span {
+            position: absolute;
+            bottom: -18px;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: rgba(252, 165, 165, 0.75);
+        }
+
+        /* Dziura końcowa (cel) */
+        #hole {
+            position: absolute;
+            width: 78px;
+            height: 78px;
+            margin-left: -39px;
+            margin-top: -39px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 50% 50%, #000000 0%, #020617 58%, #0f172a 85%, #1e293b 100%);
+            border: 2.5px solid rgba(52, 211, 153, 0.7);
+            box-shadow:
+                inset 0 12px 24px rgba(0, 0, 0, 0.95),
+                0 0 24px rgba(16, 185, 129, 0.35),
+                0 0 48px rgba(16, 185, 129, 0.14);
+            z-index: 10;
+            cursor: grab;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #hole::before {
+            content: '';
+            position: absolute;
+            inset: -9px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(52, 211, 153, 0.35);
+            animation: pulse-ring 2.2s ease-in-out infinite;
+            pointer-events: none;
+        }
+
+        #hole .label {
+            position: absolute;
+            bottom: -19px;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: rgba(110, 231, 183, 0.8);
+            pointer-events: none;
+        }
+
+        #arena:not(.edit-mode) #hole .label,
+        #arena:not(.edit-mode) #start-marker span {
+            display: none;
+        }
+
+        @keyframes pulse-ring {
+            0%, 100% { transform: scale(1); opacity: 0.65; }
+            50% { transform: scale(1.09); opacity: 0.15; }
+        }
+
+        /* Ściana (OBB) */
+        .wall {
+            position: absolute;
+            border-radius: 10px;
+            background: linear-gradient(180deg, #475569 0%, #334155 48%, #1e293b 100%);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            box-shadow:
+                0 12px 24px -6px rgba(0, 0, 0, 0.75),
+                inset 0 2px 3px rgba(255, 255, 255, 0.2),
+                inset 0 -3px 6px rgba(0, 0, 0, 0.45);
+            transform-origin: center center;
+            z-index: 15;
+            cursor: grab;
+            touch-action: none;
+        }
+
+        .wall.selected {
+            border: 2px solid #38bdf8;
+            box-shadow:
+                0 0 0 3px rgba(56, 189, 248, 0.22),
+                0 0 20px rgba(56, 189, 248, 0.38),
+                0 12px 24px -6px rgba(0, 0, 0, 0.8);
+            z-index: 18;
+        }
+
+        /* Uchwyty dotykowe na zaznaczonej ścianie */
+        .wall-handle {
+            position: absolute;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+            touch-action: none;
+            z-index: 30;
+            cursor: pointer;
+        }
+
+        .wall.selected .wall-handle {
+            display: flex;
+        }
+
+        /* Uchwyt zmiany długości (prawy koniec ściany) */
+        .handle-resize {
+            right: -18px;
+            top: 50%;
+            margin-top: -17px;
+            background: #0ea5e9;
+            border: 2.5px solid #e0f2fe;
+            color: #ffffff;
+        }
+
+        /* Uchwyt obrotu (lewy koniec / nad ścianą) */
+        .handle-rotate {
+            left: 50%;
+            top: -48px;
+            margin-left: -17px;
+            background: #f59e0b;
+            border: 2.5px solid #fef3c7;
+            color: #1e293b;
+        }
+
+        .handle-rotate::after {
+            content: '';
+            position: absolute;
+            top: 32px;
+            left: 50%;
+            width: 2px;
+            height: 16px;
+            margin-left: -1px;
+            background: rgba(245, 158, 11, 0.75);
+            pointer-events: none;
+        }
+
+        .wall-handle svg {
+            width: 16px;
+            height: 16px;
+            pointer-events: none;
+        }
+
+        /* Pasek narzędzi edytora (góra ekranu) */
+        #editor-toolbar {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            z-index: 40;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: 18px;
+            background: rgba(15, 23, 42, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn {
+            appearance: none;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(30, 41, 59, 0.9);
+            color: #f8fafc;
+            font-size: 13px;
+            font-weight: 600;
+            padding: 10px 13px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            transition: transform 0.1s ease, background 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        .btn svg {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+            border-color: rgba(125, 211, 252, 0.45);
+            color: #fff;
+        }
+
+        .btn-play {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            border-color: rgba(110, 231, 183, 0.5);
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+        }
+
+        .btn-danger {
+            background: rgba(153, 27, 27, 0.55);
+            border-color: rgba(248, 113, 113, 0.4);
+            color: #fecaca;
+        }
+
+        /* Kontekstowy pasek szybkich akcji dla zaznaczonej ściany (dół ekranu) */
+        #context-panel {
+            position: fixed;
+            bottom: 14px;
+            left: 12px;
+            right: 12px;
+            max-width: 520px;
+            margin: 0 auto;
+            z-index: 40;
+            padding: 12px 14px;
+            border-radius: 18px;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        #context-panel.visible {
+            display: flex;
+        }
+
+        .ctx-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .ctx-label {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #94a3b8;
+            min-width: 60px;
+        }
+
+        .ctx-val {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            font-weight: 700;
+            color: #e2e8f0;
+            min-width: 44px;
+            text-align: right;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.25);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #e0f2fe;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+        }
+
+        .btn-mini {
+            padding: 7px 10px;
+            font-size: 12px;
+            border-radius: 10px;
+        }
+
+        /* HUD w trybie testowania */
+        #test-hud {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            z-index: 40;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        #test-hud.visible {
+            display: flex;
+        }
+
+        .hud-pill {
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 14px;
+            border-radius: 14px;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+        }
+
+        #timer-text {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 15px;
+            font-weight: 700;
+            color: #6ee7b7;
+        }
+
+        /* Ekran ukończenia poziomu */
+        #win-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(2, 6, 23, 0.78);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+        }
+
+        #win-overlay.visible {
+            display: flex;
+        }
+
+        .modal-card {
+            width: 100%;
+            max-width: 360px;
+            background: #0f172a;
+            border: 1px solid rgba(52, 211, 153, 0.4);
+            border-radius: 24px;
+            padding: 28px 24px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+        }
+
+        .modal-icon {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            margin: 0 auto 14px;
+            background: rgba(16, 185, 129, 0.16);
+            border: 1.5px solid rgba(52, 211, 153, 0.5);
+            color: #34d399;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-card h2 {
+            margin: 0 0 6px;
+            font-size: 22px;
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .modal-card p {
+            margin: 0 0 18px;
+            font-size: 13px;
+            color: #94a3b8;
+        }
+
+        .time-box {
+            background: rgba(2, 6, 23, 0.65);
+            border: 1px solid rgba(51, 65, 85, 0.8);
+            border-radius: 16px;
+            padding: 14px;
+            margin-bottom: 20px;
+        }
+
+        .time-box small {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #94a3b8;
+            margin-bottom: 4px;
+            font-weight: 700;
+        }
+
+        .time-box strong {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 30px;
+            color: #6ee7b7;
+        }
+
+        .modal-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .modal-actions .btn {
+            justify-content: center;
+            padding: 13px 16px;
+            font-size: 15px;
+            border-radius: 14px;
+        }
+
+        /* Dyskretna wskazówka na dole edytora */
+        #editor-hint {
+            position: fixed;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 30;
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.68);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            font-size: 11px;
+            color: #94a3b8;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 480px) {
+            .btn span.hide-xs {
+                display: none;
+            }
+            .btn {
+                padding: 10px 11px;
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Główna plansza -->
+    <main id="arena" class="edit-mode">
+        <!-- Znacznik punktu startowego -->
+        <div id="start-marker"><span>Start</span></div>
+
+        <!-- Dziura końcowa (przeciągalna w edytorze) -->
+        <div id="hole" aria-label="Cel">
+            <span class="label">Cel</span>
+        </div>
+
+        <!-- Kontener ścian -->
+        <div id="walls-layer"></div>
+
+        <!-- Czerwona kula 3D (przeciągalna w edytorze, fizyczna w teście) -->
+        <div id="ball" class="ball" aria-label="Piłka startowa"></div>
+    </main>
+
+    <!-- Górny pasek narzędzi (Tryb EDYCJI) -->
+    <header id="editor-toolbar">
+        <div class="toolbar-group">
+            <button id="btn-add-wall" class="btn btn-primary" title="Dodaj nową ścianę">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                    <path d="M12 5v14M5 12h14"/>
+                </svg>
+                <span>Ściana</span>
+            </button>
+            <button id="btn-clear-walls" class="btn btn-danger" title="Usuń wszystkie ściany">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                </svg>
+                <span class="hide-xs">Wyczyść</span>
+            </button>
+        </div>
+
+        <button id="btn-test" class="btn btn-play">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5v14l11-7z"/>
+            </svg>
+            <span>Testuj poziom</span>
+        </button>
+    </header>
+
+    <!-- Wskazówka edytora -->
+    <div id="editor-hint">Przeciągaj ścianę, kulę lub dziurę • Dotknij ściany, aby obrócić</div>
+
+    <!-- Kontekstowy pasek szybkich akcji dla zaznaczonej ściany -->
+    <section id="context-panel" aria-label="Ustawienia ściany">
+        <div class="ctx-row">
+            <span class="ctx-label">Obrót</span>
+            <button id="btn-rot-minus" class="btn btn-mini">-15°</button>
+            <input id="slider-angle" type="range" min="0" max="180" step="1" value="0">
+            <button id="btn-rot-plus" class="btn btn-mini">+15°</button>
+            <span id="val-angle" class="ctx-val">0°</span>
+        </div>
+        <div class="ctx-row">
+            <span class="ctx-label">Długość</span>
+            <input id="slider-length" type="range" min="60" max="360" step="2" value="160">
+            <span id="val-length" class="ctx-val">160px</span>
+            <button id="btn-delete-wall" class="btn btn-danger btn-mini" title="Usuń ścianę">Usuń</button>
+        </div>
+    </section>
+
+    <!-- HUD (Tryb TESTOWANIA) -->
+    <div id="test-hud">
+        <div class="hud-pill">
+            <span id="timer-text">00:00.0</span>
+        </div>
+        <div class="toolbar-group" style="pointer-events: auto;">
+            <button id="btn-restart-ball" class="btn btn-mini" title="Restartuj piłkę">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 4v5h5M20 20v-5h-5"/>
+                    <path d="M20.49 9A9 9 0 0 0 5.64 5.64L4 9m16 6l-1.64 3.36A9 9 0 0 1 3.51 15"/>
+                </svg>
+                <span class="hide-xs">Restart</span>
+            </button>
+            <button id="btn-back-editor" class="btn btn-primary btn-mini">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+                <span>Wróć do edytora</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Ekran ukończenia poziomu -->
+    <div id="win-overlay">
+        <div class="modal-card">
+            <div class="modal-icon">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6L9 17l-5-5"/>
+                </svg>
+            </div>
+            <h2>Poziom ukończony!</h2>
+            <p>Udało Ci się doprowadzić kulę do celu.</p>
+            <div class="time-box">
+                <small>Czas przejścia</small>
+                <strong id="final-time">00:00.0</strong>
+            </div>
+            <div class="modal-actions">
+                <button id="btn-retry-win" class="btn btn-play">Powtórz test</button>
+                <button id="btn-editor-win" class="btn btn-primary">Wróć do edytora</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // Elementy DOM
+            const arena = document.getElementById('arena');
+            const wallsLayer = document.getElementById('walls-layer');
+            const ballEl = document.getElementById('ball');
+            const startMarkerEl = document.getElementById('start-marker');
+            const holeEl = document.getElementById('hole');
+
+            const editorToolbar = document.getElementById('editor-toolbar');
+            const editorHint = document.getElementById('editor-hint');
+            const contextPanel = document.getElementById('context-panel');
+            const testHud = document.getElementById('test-hud');
+            const winOverlay = document.getElementById('win-overlay');
+
+            const btnAddWall = document.getElementById('btn-add-wall');
+            const btnClearWalls = document.getElementById('btn-clear-walls');
+            const btnTest = document.getElementById('btn-test');
+            const btnBackEditor = document.getElementById('btn-back-editor');
+            const btnRestartBall = document.getElementById('btn-restart-ball');
+            const btnRetryWin = document.getElementById('btn-retry-win');
+            const btnEditorWin = document.getElementById('btn-editor-win');
+
+            const sliderAngle = document.getElementById('slider-angle');
+            const sliderLength = document.getElementById('slider-length');
+            const valAngle = document.getElementById('val-angle');
+            const valLength = document.getElementById('val-length');
+            const btnRotMinus = document.getElementById('btn-rot-minus');
+            const btnRotPlus = document.getElementById('btn-rot-plus');
+            const btnDeleteWall = document.getElementById('btn-delete-wall');
+
+            const timerText = document.getElementById('timer-text');
+            const finalTimeEl = document.getElementById('final-time');
+
+            // Stałe fizyczne
+            const BALL_RADIUS = 26;
+            const HOLE_RADIUS = 39;
+            const WALL_THICKNESS = 22;
+            const GRAVITY_FACTOR = 0.044;
+            const FRICTION = 0.968;
+            const BOUNCE = 0.65;
+            const MAX_SPEED = 28;
+            const DEAD_ZONE = 1.2;
+
+            // Stan planszy (edytowalny)
+            let width = window.innerWidth;
+            let height = window.innerHeight;
+            let mode = 'edit'; // 'edit' | 'test' | 'falling' | 'won'
+
+            let startPos = { x: width / 2, y: Math.max(125, height * 0.2) };
+            let holePos = { x: width / 2, y: Math.min(height - 110, height * 0.82) };
+            let walls = [];
+            let nextWallId = 1;
+            let selectedWallId = null;
+
+            // Stan piłki w trybie testowania
+            let ballPos = { x: startPos.x, y: startPos.y };
+            let ballVel = { x: 0, y: 0 };
+
+            // Animacja wpadania
+            let fallStartTime = 0;
+            let fallStartPos = { x: 0, y: 0 };
+            const FALL_DURATION = 420;
+
+            // Stoper
+            let testStartTime = 0;
+            let elapsedMs = 0;
+
+            // Czujniki i klawiatura
+            let sensorsReady = false;
+            let orient = { beta: 0, gamma: 0 };
+            const keys = {
+                ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
+                w: false, a: false, s: false, d: false,
+                W: false, A: false, S: false, D: false
+            };
+
+            // Stan aktywnego przeciągania (Pointer Events)
+            let drag = null;
+
+            // --- POMOCNICZE ---
+            function clamp(val, min, max) {
+                return Math.max(min, Math.min(max, val));
+            }
+
+            function normalizeAngle180(deg) {
+                let a = deg % 180;
+                if (a < 0) a += 180;
+                return Math.round(a);
+            }
+
+            function formatTime(ms) {
+                const totalTenths = Math.floor(ms / 100);
+                const tenths = totalTenths % 10;
+                const totalSec = Math.floor(totalTenths / 10);
+                const sec = totalSec % 60;
+                const min = Math.floor(totalSec / 60);
+                return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${tenths}`;
+            }
+
+            function getSelectedWall() {
+                return walls.find(w => w.id === selectedWallId) || null;
+            }
+
+            // --- RENDEROWANIE ---
+            function renderStaticMarkers() {
+                startMarkerEl.style.left = `${startPos.x}px`;
+                startMarkerEl.style.top = `${startPos.y}px`;
+
+                holeEl.style.left = `${holePos.x}px`;
+                holeEl.style.top = `${holePos.y}px`;
+            }
+
+            function renderBall(scale = 1, opacity = 1) {
+                ballEl.style.left = `${ballPos.x}px`;
+                ballEl.style.top = `${ballPos.y}px`;
+                ballEl.style.transform = `scale(${scale.toFixed(3)})`;
+                ballEl.style.opacity = String(opacity);
+            }
+
+            function createWallElement(wall) {
+                const el = document.createElement('div');
+                el.className = 'wall';
+                el.dataset.id = String(wall.id);
+
+                // Uchwyt zmiany długości
+                const resizeHandle = document.createElement('div');
+                resizeHandle.className = 'wall-handle handle-resize';
+                resizeHandle.dataset.action = 'resize';
+                resizeHandle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+                el.appendChild(resizeHandle);
+
+                // Uchwyt obrotu
+                const rotateHandle = document.createElement('div');
+                rotateHandle.className = 'wall-handle handle-rotate';
+                rotateHandle.dataset.action = 'rotate';
+                rotateHandle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
+                el.appendChild(rotateHandle);
+
+                wallsLayer.appendChild(el);
+                wall.el = el;
+                updateWallElement(wall);
+            }
+
+            function updateWallElement(wall) {
+                if (!wall.el) return;
+                wall.el.style.width = `${wall.length}px`;
+                wall.el.style.height = `${WALL_THICKNESS}px`;
+                wall.el.style.left = `${wall.x - wall.length / 2}px`;
+                wall.el.style.top = `${wall.y - WALL_THICKNESS / 2}px`;
+                wall.el.style.transform = `rotate(${wall.angle}deg)`;
+                wall.el.classList.toggle('selected', mode === 'edit' && wall.id === selectedWallId);
+            }
+
+            function updateContextPanel() {
+                const wall = getSelectedWall();
+                if (mode === 'edit' && wall) {
+                    contextPanel.classList.add('visible');
+                    editorHint.style.display = 'none';
+                    const a = normalizeAngle180(wall.angle);
+                    sliderAngle.value = String(a);
+                    valAngle.textContent = `${a}°`;
+                    sliderLength.value = String(Math.round(wall.length));
+                    valLength.textContent = `${Math.round(wall.length)}px`;
+                } else {
+                    contextPanel.classList.remove('visible');
+                    editorHint.style.display = mode === 'edit' ? 'block' : 'none';
+                }
+            }
+
+            function selectWall(id) {
+                selectedWallId = id;
+                walls.forEach(updateWallElement);
+                updateContextPanel();
+            }
+
+            // --- OPERACJE EDYTORA ---
+            function addWall(custom = null) {
+                const offset = (walls.length % 5) * 16 - 32;
+                const wall = custom ? {
+                    id: nextWallId++,
+                    x: custom.x,
+                    y: custom.y,
+                    length: custom.length,
+                    angle: custom.angle,
+                    el: null
+                } : {
+                    id: nextWallId++,
+                    x: clamp(width / 2 + offset, 90, width - 90),
+                    y: clamp(height / 2 + offset, 120, height - 140),
+                    length: Math.min(180, Math.max(120, width * 0.42)),
+                    angle: 0,
+                    el: null
+                };
+                walls.push(wall);
+                createWallElement(wall);
+                if (!custom) selectWall(wall.id);
+            }
+
+            function deleteSelectedWall() {
+                if (selectedWallId === null) return;
+                const idx = walls.findIndex(w => w.id === selectedWallId);
+                if (idx !== -1) {
+                    const [removed] = walls.splice(idx, 1);
+                    if (removed.el) removed.el.remove();
+                }
+                selectWall(null);
+            }
+
+            function clearAllWalls() {
+                walls.forEach(w => { if (w.el) w.el.remove(); });
+                walls = [];
+                selectWall(null);
+            }
+
+            // --- OBSŁUGA DOTYKU I MYSZY (POINTER EVENTS) ---
+            arena.addEventListener('pointerdown', (e) => {
+                if (mode !== 'edit') return;
+
+                const target = e.target;
+                const handle = target.closest('.wall-handle');
+                const wallEl = target.closest('.wall');
+
+                if (handle && wallEl) {
+                    const id = Number(wallEl.dataset.id);
+                    const wall = walls.find(w => w.id === id);
+                    if (!wall) return;
+                    selectWall(id);
+                    drag = {
+                        type: handle.dataset.action, // 'rotate' | 'resize'
+                        wall,
+                        pointerId: e.pointerId
+                    };
+                    arena.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                    return;
+                }
+
+                if (wallEl) {
+                    const id = Number(wallEl.dataset.id);
+                    const wall = walls.find(w => w.id === id);
+                    if (!wall) return;
+                    selectWall(id);
+                    drag = {
+                        type: 'wall',
+                        wall,
+                        offsetX: e.clientX - wall.x,
+                        offsetY: e.clientY - wall.y,
+                        pointerId: e.pointerId
+                    };
+                    arena.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                    return;
+                }
+
+                if (target === ballEl || target.closest('#ball')) {
+                    selectWall(null);
+                    drag = {
+                        type: 'start',
+                        offsetX: e.clientX - startPos.x,
+                        offsetY: e.clientY - startPos.y,
+                        pointerId: e.pointerId
+                    };
+                    arena.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                    return;
+                }
+
+                if (target === holeEl || target.closest('#hole')) {
+                    selectWall(null);
+                    drag = {
+                        type: 'hole',
+                        offsetX: e.clientX - holePos.x,
+                        offsetY: e.clientY - holePos.y,
+                        pointerId: e.pointerId
+                    };
+                    arena.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                    return;
+                }
+
+                // Kliknięcie w puste tło odznacza ścianę
+                selectWall(null);
+            });
+
+            arena.addEventListener('pointermove', (e) => {
+                if (!drag || e.pointerId !== drag.pointerId) return;
+
+                if (drag.type === 'wall') {
+                    drag.wall.x = clamp(e.clientX - drag.offsetX, 24, width - 24);
+                    drag.wall.y = clamp(e.clientY - drag.offsetY, 70, height - 40);
+                    updateWallElement(drag.wall);
+                } else if (drag.type === 'rotate') {
+                    const dx = e.clientX - drag.wall.x;
+                    const dy = e.clientY - drag.wall.y;
+                    // Uchwyt jest na górze (-90°), więc dodajemy 90°
+                    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+                    drag.wall.angle = normalizeAngle180(angleDeg);
+                    updateWallElement(drag.wall);
+                    updateContextPanel();
+                } else if (drag.type === 'resize') {
+                    const dx = e.clientX - drag.wall.x;
+                    const dy = e.clientY - drag.wall.y;
+                    const dist = Math.hypot(dx, dy);
+                    drag.wall.length = clamp(dist * 2, 60, 360);
+                    updateWallElement(drag.wall);
+                    updateContextPanel();
+                } else if (drag.type === 'start') {
+                    startPos.x = clamp(e.clientX - drag.offsetX, BALL_RADIUS + 8, width - BALL_RADIUS - 8);
+                    startPos.y = clamp(e.clientY - drag.offsetY, BALL_RADIUS + 70, height - BALL_RADIUS - 16);
+                    ballPos.x = startPos.x;
+                    ballPos.y = startPos.y;
+                    renderStaticMarkers();
+                    renderBall(1, 1);
+                } else if (drag.type === 'hole') {
+                    holePos.x = clamp(e.clientX - drag.offsetX, HOLE_RADIUS + 8, width - HOLE_RADIUS - 8);
+                    holePos.y = clamp(e.clientY - drag.offsetY, HOLE_RADIUS + 70, height - HOLE_RADIUS - 16);
+                    renderStaticMarkers();
+                }
+            });
+
+            function endDrag(e) {
+                if (drag && e.pointerId === drag.pointerId) {
+                    try { arena.releasePointerCapture(e.pointerId); } catch (_) {}
+                    drag = null;
+                }
+            }
+            arena.addEventListener('pointerup', endDrag);
+            arena.addEventListener('pointercancel', endDrag);
+
+            // --- PASEK SZYBKICH AKCJI ŚCIANY ---
+            sliderAngle.addEventListener('input', () => {
+                const wall = getSelectedWall();
+                if (!wall) return;
+                wall.angle = Number(sliderAngle.value);
+                valAngle.textContent = `${wall.angle}°`;
+                updateWallElement(wall);
+            });
+
+            sliderLength.addEventListener('input', () => {
+                const wall = getSelectedWall();
+                if (!wall) return;
+                wall.length = Number(sliderLength.value);
+                valLength.textContent = `${Math.round(wall.length)}px`;
+                updateWallElement(wall);
+            });
+
+            btnRotMinus.addEventListener('click', () => {
+                const wall = getSelectedWall();
+                if (!wall) return;
+                wall.angle = normalizeAngle180(wall.angle - 15);
+                updateWallElement(wall);
+                updateContextPanel();
+            });
+
+            btnRotPlus.addEventListener('click', () => {
+                const wall = getSelectedWall();
+                if (!wall) return;
+                wall.angle = normalizeAngle180(wall.angle + 15);
+                updateWallElement(wall);
+                updateContextPanel();
+            });
+
+            btnDeleteWall.addEventListener('click', deleteSelectedWall);
+            btnAddWall.addEventListener('click', () => addWall());
+            btnClearWalls.addEventListener('click', clearAllWalls);
+
+            // --- PRZEŁĄCZANIE TRYBÓW: EDYCJA <-> TEST ---
+            async function requestSensorsIfNeeded() {
+                if (sensorsReady) return;
+                try {
+                    if (typeof window.DeviceOrientationEvent !== 'undefined' &&
+                        typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+                        await window.DeviceOrientationEvent.requestPermission();
+                    }
+                    window.addEventListener('deviceorientation', (e) => {
+                        if (e.beta !== null) orient.beta = e.beta;
+                        if (e.gamma !== null) orient.gamma = e.gamma;
+                    }, true);
+                    sensorsReady = true;
+                } catch (err) {
+                    console.warn('Brak dostępu do żyroskopu — użyj strzałek lub WASD.', err);
+                }
+            }
+
+            async function enterTestMode() {
+                await requestSensorsIfNeeded();
+                selectWall(null);
+                mode = 'test';
+                arena.classList.remove('edit-mode');
+                editorToolbar.style.display = 'none';
+                editorHint.style.display = 'none';
+                contextPanel.classList.remove('visible');
+                testHud.classList.add('visible');
+                winOverlay.classList.remove('visible');
+                resetBallForTest();
+            }
+
+            function resetBallForTest() {
+                ballPos.x = startPos.x;
+                ballPos.y = startPos.y;
+                ballVel.x = 0;
+                ballVel.y = 0;
+                testStartTime = performance.now();
+                elapsedMs = 0;
+                timerText.textContent = '00:00.0';
+                mode = 'test';
+                winOverlay.classList.remove('visible');
+                renderBall(1, 1);
+            }
+
+            function enterEditMode() {
+                mode = 'edit';
+                arena.classList.add('edit-mode');
+                editorToolbar.style.display = 'flex';
+                testHud.classList.remove('visible');
+                winOverlay.classList.remove('visible');
+                ballPos.x = startPos.x;
+                ballPos.y = startPos.y;
+                ballVel.x = 0;
+                ballVel.y = 0;
+                renderBall(1, 1);
+                walls.forEach(updateWallElement);
+                updateContextPanel();
+            }
+
+            btnTest.addEventListener('click', enterTestMode);
+            btnBackEditor.addEventListener('click', enterEditMode);
+            btnRestartBall.addEventListener('click', resetBallForTest);
+            btnRetryWin.addEventListener('click', resetBallForTest);
+            btnEditorWin.addEventListener('click', enterEditMode);
+
+            // --- DOKŁADNA FIZYKA KOLIZJI OKRĘG vs OBB (Oriented Bounding Box) ---
+            function resolveOBBCollision(wall) {
+                const rad = (wall.angle * Math.PI) / 180;
+                const cos = Math.cos(rad);
+                const sin = Math.sin(rad);
+
+                // Wektor od środka ściany do środka piłki
+                const dx = ballPos.x - wall.x;
+                const dy = ballPos.y - wall.y;
+
+                // Transformacja do lokalnego układu współrzędnych ściany (obrót o -angle)
+                const localX = dx * cos + dy * sin;
+                const localY = -dx * sin + dy * cos;
+
+                const halfW = wall.length / 2;
+                const halfH = WALL_THICKNESS / 2;
+
+                // Najbliższy punkt na prostokącie w układzie lokalnym
+                const closestX = clamp(localX, -halfW, halfW);
+                const closestY = clamp(localY, -halfH, halfH);
+
+                const distX = localX - closestX;
+                const distY = localY - closestY;
+                const distSq = distX * distX + distY * distY;
+
+                if (distSq >= BALL_RADIUS * BALL_RADIUS) return;
+
+                let localNx = 0;
+                let localNy = 0;
+                let overlap = 0;
+
+                if (distSq > 0.0001) {
+                    const dist = Math.sqrt(distSq);
+                    localNx = distX / dist;
+                    localNy = distY / dist;
+                    overlap = BALL_RADIUS - dist;
+                } else {
+                    // Piłka wewnątrz prostokąta — wypychamy po najkrótszej osi
+                    const penX = halfW - Math.abs(localX);
+                    const penY = halfH - Math.abs(localY);
+                    if (penX < penY) {
+                        localNx = localX >= 0 ? 1 : -1;
+                        overlap = penX + BALL_RADIUS;
+                    } else {
+                        localNy = localY >= 0 ? 1 : -1;
+                        overlap = penY + BALL_RADIUS;
+                    }
+                }
+
+                // Transformacja normalnej z powrotem do układu świata (obrót o +angle)
+                const nx = localNx * cos - localNy * sin;
+                const ny = localNx * sin + localNy * cos;
+
+                // Korekta pozycji
+                ballPos.x += nx * overlap;
+                ballPos.y += ny * overlap;
+
+                // Odbicie prędkości wzdłuż normalnej
+                const dot = ballVel.x * nx + ballVel.y * ny;
+                if (dot < 0) {
+                    ballVel.x -= (1 + BOUNCE) * dot * nx;
+                    ballVel.y -= (1 + BOUNCE) * dot * ny;
+                }
+            }
+
+            // --- GŁÓWNA PĘTLA FIZYKI ---
+            function loop(now) {
+                if (mode === 'test') {
+                    elapsedMs = now - testStartTime;
+                    timerText.textContent = formatTime(elapsedMs);
+
+                    let gamma = clamp(orient.gamma, -45, 45);
+                    let beta = clamp(orient.beta, -45, 45);
+
+                    if (keys.ArrowLeft || keys.a || keys.A) gamma = -35;
+                    if (keys.ArrowRight || keys.d || keys.D) gamma = 35;
+                    if (keys.ArrowUp || keys.w || keys.W) beta = -35;
+                    if (keys.ArrowDown || keys.s || keys.S) beta = 35;
+
+                    const ax = Math.abs(gamma) > DEAD_ZONE ? gamma * GRAVITY_FACTOR : 0;
+                    const ay = Math.abs(beta) > DEAD_ZONE ? beta * GRAVITY_FACTOR : 0;
+
+                    ballVel.x = clamp((ballVel.x + ax) * FRICTION, -MAX_SPEED, MAX_SPEED);
+                    ballVel.y = clamp((ballVel.y + ay) * FRICTION, -MAX_SPEED, MAX_SPEED);
+
+                    // Podkroki (sub-stepping) eliminują przenikanie przez cienkie ściany przy dużych prędkościach
+                    const subSteps = 3;
+                    for (let s = 0; s < subSteps; s++) {
+                        ballPos.x += ballVel.x / subSteps;
+                        ballPos.y += ballVel.y / subSteps;
+
+                        // Krawędzie ekranu
+                        if (ballPos.x < BALL_RADIUS) {
+                            ballPos.x = BALL_RADIUS;
+                            ballVel.x = Math.abs(ballVel.x) * BOUNCE;
+                        } else if (ballPos.x > width - BALL_RADIUS) {
+                            ballPos.x = width - BALL_RADIUS;
+                            ballVel.x = -Math.abs(ballVel.x) * BOUNCE;
+                        }
+                        if (ballPos.y < BALL_RADIUS) {
+                            ballPos.y = BALL_RADIUS;
+                            ballVel.y = Math.abs(ballVel.y) * BOUNCE;
+                        } else if (ballPos.y > height - BALL_RADIUS) {
+                            ballPos.y = height - BALL_RADIUS;
+                            ballVel.y = -Math.abs(ballVel.y) * BOUNCE;
+                        }
+
+                        // Kolizje OBB ze wszystkimi ścianami
+                        for (let i = 0; i < walls.length; i++) {
+                            resolveOBBCollision(walls[i]);
+                        }
+                    }
+
+                    // Sprawdzenie dziury końcowej
+                    const distToHole = Math.hypot(ballPos.x - holePos.x, ballPos.y - holePos.y);
+                    if (distToHole < HOLE_RADIUS + 8 && distToHole > 22) {
+                        const pull = 0.24;
+                        ballVel.x += ((holePos.x - ballPos.x) / distToHole) * pull;
+                        ballVel.y += ((holePos.y - ballPos.y) / distToHole) * pull;
+                    }
+                    if (distToHole <= 24) {
+                        mode = 'falling';
+                        fallStartTime = now;
+                        fallStartPos = { x: ballPos.x, y: ballPos.y };
+                        ballVel.x = 0;
+                        ballVel.y = 0;
+                    }
+
+                    renderBall(1, 1);
+                } else if (mode === 'falling') {
+                    const t = Math.min(1, (now - fallStartTime) / FALL_DURATION);
+                    const ease = 1 - Math.pow(1 - t, 3);
+                    ballPos.x = fallStartPos.x + (holePos.x - fallStartPos.x) * ease;
+                    ballPos.y = fallStartPos.y + (holePos.y - fallStartPos.y) * ease;
+                    renderBall(1 - ease * 0.85, 1 - ease * 0.9);
+
+                    if (t >= 1) {
+                        mode = 'won';
+                        finalTimeEl.textContent = formatTime(elapsedMs);
+                        winOverlay.classList.add('visible');
+                    }
+                }
+
+                requestAnimationFrame(loop);
+            }
+
+            // Klawiatura
+            window.addEventListener('keydown', (e) => {
+                if (e.key in keys) {
+                    keys[e.key] = true;
+                    if (e.key.startsWith('Arrow')) e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.key in keys) keys[e.key] = false;
+            });
+
+            // Zmiana rozmiaru okna
+            window.addEventListener('resize', () => {
+                width = arena.clientWidth || window.innerWidth;
+                height = arena.clientHeight || window.innerHeight;
+                startPos.x = clamp(startPos.x, BALL_RADIUS + 8, width - BALL_RADIUS - 8);
+                startPos.y = clamp(startPos.y, BALL_RADIUS + 70, height - BALL_RADIUS - 16);
+                holePos.x = clamp(holePos.x, HOLE_RADIUS + 8, width - HOLE_RADIUS - 8);
+                holePos.y = clamp(holePos.y, HOLE_RADIUS + 70, height - HOLE_RADIUS - 16);
+                walls.forEach(w => {
+                    w.x = clamp(w.x, 24, width - 24);
+                    w.y = clamp(w.y, 70, height - 40);
+                    updateWallElement(w);
+                });
+                renderStaticMarkers();
+                if (mode === 'edit') {
+                    ballPos.x = startPos.x;
+                    ballPos.y = startPos.y;
+                    renderBall(1, 1);
+                }
+            });
+
+            // Startowa konfiguracja poziomu przykładowego
+            renderStaticMarkers();
+            renderBall(1, 1);
+            addWall({
+                x: width / 2,
+                y: height / 2,
+                length: Math.min(200, Math.max(130, width * 0.45)),
+                angle: 0
+            });
+            requestAnimationFrame(loop);
+        })();
+    </script>
+</body>
+</html>
